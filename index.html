@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monster Hunter 1 Save Converter</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:#e9ece4;--panel:#f8f9f5;--ink:#1d261f;--line:#aab3a3;--go:#2f6b4a;--goink:#fff}
+@media (prefers-color-scheme:dark){:root{--bg:#151b17;--panel:#1f2822;--ink:#e6eadf;--line:#4b5a4e;--go:#8fcf9f;--goink:#10180f}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:40rem;margin:auto;padding:1.5rem 1rem}
+h1{font:700 2rem/1.25 Cinzel,"Times New Roman",serif;font-variant-numeric:lining-nums;margin:0 0 .5rem}
+fieldset{background:var(--panel);border:1px solid var(--line);border-radius:6px;margin:1rem 0;padding:1rem}
+legend{font-weight:700}
+input,select{font:inherit;max-width:100%;margin:.25rem .5rem .25rem 0}
+button{font:700 1rem system-ui,sans-serif;background:var(--go);color:var(--goink);border:0;border-radius:4px;padding:.6rem 1.2rem;cursor:pointer}
+button:disabled{opacity:.45;cursor:default}
+[hidden]{display:none!important}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<main>
+<h1>Monster Hunter 1 Save Converter</h1>
+<p>Copy a Monster Hunter (PS2) character between JP, US and EU saves on the PCSX2 memory card <code>saves.ps2</code>. Your file stays in your browser and nothing is uploaded.</p>
+<p><code>saves.ps2</code> needs a save from both games: the one you're copying from and the one you're copying to. Close PCSX2 first.</p>
+
+<p><label>Choose your <code>saves.ps2</code><br><input type="file" id="file" accept=".ps2"></label></p>
+<fieldset><legend>Copy from</legend>
+<select id="srcRegion" aria-label="Source region"></select>
+<select id="srcSlot" aria-label="Source slot"></select>
+</fieldset>
+<fieldset><legend>Copy to</legend>
+<select id="dstRegion" aria-label="Destination region"></select>
+<select id="dstSlot" aria-label="Destination slot"></select>
+<div id="warn"></div>
+</fieldset>
+
+<p><label><input type="checkbox" id="keep" checked> Also download a backup of the original card</label></p>
+<button id="go" disabled>Convert</button>
+<button id="dl" hidden>Download</button>
+<pre id="log" aria-live="polite"></pre>
+</main>
+<script>
+"use strict";
+// folder, slot size, equipment slots, item slots
+const REGIONS = {
+  JP: ["BISLPM-65495MH", 0x480, 64, 100],
+  US: ["BASLUS-20896MH", 0x6E8, 100, 200],
+  EU: ["BESLES-52707MH", 0x714, 100, 200],
+};
+const BASE = 0x10248, HEAD = 0x5C, TAIL = 0x114, POUCH = 0x28;
+// ITEM_MAP[jpId] = usId (-1 = not in the US game)
+const ITEM_MAP = [
+0,6,7,8,9,10,22,23,24,12,13,27,25,14,15,16,
+17,26,31,32,33,34,35,36,37,39,45,41,44,48,49,54,
+55,42,58,59,60,61,62,63,64,65,66,67,68,69,70,71,
+72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,
+88,114,115,116,117,118,119,120,258,121,122,127,128,123,125,124,
+126,129,130,131,132,133,134,135,136,159,163,164,165,166,149,150,
+151,152,153,154,155,156,157,158,137,105,140,138,145,139,141,142,
+143,144,287,288,289,290,291,47,113,43,89,90,91,92,52,53,
+40,103,106,97,98,99,100,101,102,108,109,110,111,112,322,107,
+330,331,332,333,334,335,146,147,148,11,28,326,323,324,50,327,
+18,19,328,329,20,46,29,30,274,276,275,277,278,279,280,281,
+282,283,-1,178,179,180,181,217,219,220,216,222,224,228,225,226,
+227,221,208,207,204,205,203,206,229,230,231,238,240,241,242,243,
+244,255,256,257,235,234,237,236,232,233,209,210,211,212,213,214,
+215,253,254,175,176,177,191,192,190,193,194,197,196,195,201,200,
+199,189,188,185,184,186,187,247,246,248,251,249,250,261,260,259,
+267,264,266,262,263,265,273,269,270,271,268,272,171,168,172,170,
+169,167,173,174,286,38,252,245,182,183,56,57,51,21,1,2,
+3,4,5,198,202,292,293,294,295,296,297,298,299,300,301,302,
+303,304,305,306,307,308,309,310,311,312,313,314,315,316,317,318,
+319,320,321,325,239,223,218];
+
+const view = b => new DataView(b.buffer, b.byteOffset, b.byteLength);
+const u16 = (b, o) => view(b).getUint16(o, true);
+const u32 = (b, o) => view(b).getUint32(o, true);
+const put16 = (b, o, v) => view(b).setUint16(o, v, true);
+const text = (b, enc) => new TextDecoder(enc).decode(b).split("\0")[0];
+
+class Card {
+  constructor(bytes) {
+    this.d = bytes.slice();
+    if (text(this.d.subarray(0, 28), "latin1") !== "Sony PS2 Memory Card Format ")
+      throw new Error("Not a formatted PS2 card image.");
+    this.ps = u16(this.d, 0x28);
+    this.ppc = u16(this.d, 0x2A);
+    this.raw = Math.floor(this.d.length / (u32(this.d, 0x30) * this.ppc)); // 528 with ECC, 512 without
+    this.cs = this.ps * this.ppc;
+    this.alloc = u32(this.d, 0x34);
+    this.root = u32(this.d, 0x3C);
+  }
+  cluster(n) {
+    const out = new Uint8Array(this.cs);
+    for (let i = 0; i < this.ppc; i++) {
+      const off = (n * this.ppc + i) * this.raw;
+      out.set(this.d.subarray(off, off + this.ps), i * this.ps);
+    }
+    return out;
+  }
+  fat(n) {
+    const e = this.cs / 4;
+    const ifc = u32(this.d, 0x50 + 4 * Math.floor(n / e / e));
+    const ind = u32(this.cluster(ifc), 4 * (Math.floor(n / e) % e));
+    return u32(this.cluster(ind), 4 * (n % e));
+  }
+  chain(n) {
+    const out = [];
+    for (;;) {
+      out.push(this.alloc + n);
+      if (out.length > this.d.length / this.cs) throw new Error("Damaged card: looping file chain.");
+      const v = this.fat(n);
+      if (v === 0xFFFFFFFF || v < 0x80000000) return out;
+      n = v - 0x80000000;
+    }
+  }
+  readChain(start) {
+    const list = this.chain(start), out = new Uint8Array(list.length * this.cs);
+    list.forEach((c, i) => out.set(this.cluster(c), i * this.cs));
+    return out;
+  }
+  entries(start, count) {
+    const b = this.readChain(start), out = [];
+    for (let i = 0; i < count; i++) {
+      const e = b.subarray(i * 512, i * 512 + 512);
+      if (u16(e, 0) & 0x8000)
+        out.push({name: text(e.subarray(64, 96), "latin1"), length: u32(e, 4), start: u32(e, 16)});
+    }
+    return out;
+  }
+  find(folder) {
+    const count = u32(this.cluster(this.alloc + this.root), 4);
+    for (const dir of this.entries(this.root, count)) {
+      if (dir.name !== folder) continue;
+      const file = this.entries(dir.start, dir.length).find(f => f.name === folder);
+      if (file) return file;
+    }
+    throw new Error(`Save ${folder} not found on card.`);
+  }
+  read(folder) {
+    const f = this.find(folder);
+    return this.readChain(f.start).slice(0, f.length);
+  }
+  write(folder, data) {
+    const f = this.find(folder);
+    if (data.length !== f.length) throw new Error("Save size changed.");
+    let pos = 0;
+    for (const cl of this.chain(f.start)) {
+      for (let i = 0; i < this.ppc; i++) {
+        const chunk = data.subarray(pos, pos + this.ps);
+        if (!chunk.length) return;
+        const off = (cl * this.ppc + i) * this.raw;
+        this.d.set(chunk, off);
+        if (this.raw > this.ps) this.d.set(ecc(this.d.subarray(off, off + this.ps)), off + this.ps);
+        pos += this.ps;
+      }
+    }
+  }
+}
+
+// Standard PS2 card Hamming code, 3 bytes per 128-byte block
+const parity = x => { let p = 0; for (; x; x >>= 1) p ^= x & 1; return p; };
+const CP = Array.from({length: 256}, (_, b) =>
+  [0x55, 0x33, 0x0F, 0x00, 0xAA, 0xCC, 0xF0].reduce((a, m, i) => a + (parity(b & m) << i), 0));
+function ecc(page) {
+  const out = [];
+  for (let k = 0; k < page.length; k += 128) {
+    let col = 0x77, l0 = 0x7F, l1 = 0x7F;
+    page.subarray(k, k + 128).forEach((b, i) => {
+      col ^= CP[b];
+      if (parity(b)) { l0 ^= ~i & 0x7F; l1 ^= i; }
+    });
+    out.push(col, l0, l1);
+  }
+  return out;
+}
+
+// XOR words from 8 to len-8; seed at +2
+function crypt(data) {
+  const out = data.slice();
+  let key = u16(data, 2);
+  for (let i = 8; i < data.length - 8; i += 2) {
+    put16(out, i, u16(data, i) ^ key);
+    key = key * 0xB0 % 0xFF53;
+  }
+  return out;
+}
+function checksum(plain) {
+  let sum = 0;
+  for (let i = 8; i < plain.length - 8; i += 2) sum = (sum + u16(plain, i)) & 0xFFFF;
+  return sum;
+}
+function decrypt(data) {
+  const plain = crypt(data);
+  if (checksum(plain) !== u16(plain, 4)) throw new Error("Checksum mismatch: unknown or damaged save.");
+  return plain;
+}
+
+const slotAt = (region, n) => BASE + (n - 1) * REGIONS[region][1];
+function slotName(data, region, n) {
+  const off = slotAt(region, n) + 0x20;
+  return text(data.subarray(off, off + 16), "shift_jis");
+}
+function savesOn(card) {
+  const found = {};
+  for (const [region, info] of Object.entries(REGIONS)) {
+    try {
+      const data = decrypt(card.read(info[0]));
+      found[region] = [1, 2, 3].map(n => slotName(data, region, n));
+    } catch (e) { /* no readable save for this region */ }
+  }
+  return found;
+}
+
+// null if the target game lacks the item
+function itemId(item, src, dst) {
+  if (item === 0 || (src === "JP") === (dst === "JP")) return item;
+  const id = src === "JP" ? (ITEM_MAP[item] ?? -1) : ITEM_MAP.indexOf(item);
+  return id >= 0 ? id : null;
+}
+
+function moveSlot(sdata, src, sn, ddata, dst, dn) {
+  const [, , seq, sit] = REGIONS[src], [, , deq, dit] = REGIONS[dst];
+  const a = slotAt(src, sn), b = slotAt(dst, dn);
+  if (!slotName(sdata, src, sn)) throw new Error(`${src} slot ${sn} is empty.`);
+  const equip = sdata.subarray(a + HEAD, a + HEAD + seq * 6);
+  if (equip.subarray(deq * 6).some(x => x))
+    throw new Error(`${dst} holds ${deq} pieces of equipment: move or sell everything after box slot ${deq}, then save again.`);
+  const sItems = a + HEAD + seq * 6, dItems = b + HEAD + deq * 6;
+  const sTail = sItems + sit * 4, dTail = dItems + dit * 4;
+  const log = [];
+  const convertItem = off => {
+    const item = u16(sdata, off), qty = u16(sdata, off + 2), id = itemId(item, src, dst);
+    if (id === null) { log.push(`Removed, not in ${dst} game: item ${item} x${qty}`); return [0, 0]; }
+    return [id, qty];
+  };
+  const items = Array.from({length: sit}, (_, i) => convertItem(sItems + i * 4));
+  const box = items.slice(0, dit), extra = items.slice(dit).filter(x => x[0]);
+  while (box.length < dit) box.push([0, 0]);
+  for (let i = 0; i < dit; i++) if (extra.length && !box[i][0]) box[i] = extra.shift();
+  for (const [i, q] of extra) log.push(`Removed, ${dst} box is full: item ${i} x${q}`);
+
+  ddata.set(sdata.subarray(a, a + HEAD), b);
+  ddata.fill(0, b + HEAD, dItems);
+  ddata.set(equip.subarray(0, deq * 6), b + HEAD);
+  box.forEach(([id, q], i) => { put16(ddata, dItems + i * 4, id); put16(ddata, dItems + i * 4 + 2, q); });
+  ddata.set(sdata.subarray(sTail, sTail + TAIL), dTail);
+  for (let i = 0; i < 20; i++) {
+    const off = POUCH + i * 4, [id, q] = convertItem(sTail + off);
+    put16(ddata, dTail + off, id);
+    put16(ddata, dTail + off + 2, q);
+  }
+  return log;
+}
+
+const $ = id => document.getElementById(id);
+let card = null, original = null, fileName = "";
+
+function fillSlots(key) {
+  const names = card?.found[$(key + "Region").value] || [];
+  $(key + "Slot").replaceChildren(...names.map((n, i) => new Option(`Slot ${i + 1}: ${n || "(empty)"}`, i + 1)));
+  update();
+}
+function update() {
+  $("go").disabled = !($("srcSlot").value && $("dstSlot").value);
+  const old = card?.found[$("dstRegion").value]?.[$("dstSlot").value - 1];
+  $("warn").textContent = old ? `Converting will replace ${old} in this slot.` : "";
+}
+// Refill the menus, keeping the current choices where they still exist
+function setCard(next) {
+  card = next;
+  for (const key of ["src", "dst"]) {
+    const region = $(key + "Region"), slot = $(key + "Slot");
+    const oldRegion = region.value, oldSlot = slot.value;
+    const regions = card ? Object.keys(card.found) : [];
+    region.replaceChildren(...regions.map(r => new Option(r)));
+    if (regions.includes(oldRegion)) region.value = oldRegion;
+    fillSlots(key);
+    if (regions.includes(oldRegion) && oldSlot) slot.value = oldSlot;
+  }
+  update();
+}
+
+$("file").onchange = async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  $("dl").hidden = true;
+  $("srcRegion").value = $("dstRegion").value = "";
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const next = new Card(bytes);
+    next.found = savesOn(next);
+    original = bytes;
+    fileName = file.name;
+    setCard(next);
+    $("log").textContent = Object.keys(next.found).length ? "" : `No MH1 save found on ${file.name}.`;
+  } catch (err) {
+    setCard(null);
+    $("log").textContent = `Cannot read ${file.name}: ${err.message}`;
+  }
+};
+for (const key of ["src", "dst"]) {
+  $(key + "Region").onchange = () => fillSlots(key);
+  $(key + "Slot").onchange = update;
+}
+
+$("go").onclick = () => {
+  try {
+    const src = $("srcRegion").value, sn = +$("srcSlot").value;
+    const dst = $("dstRegion").value, dn = +$("dstSlot").value;
+    const next = new Card(card.d);
+    const sdata = decrypt(next.read(REGIONS[src][0]));
+    const folder = REGIONS[dst][0];
+    const ddata = decrypt(next.read(folder));
+    const log = moveSlot(sdata, src, sn, ddata, dst, dn);
+    put16(ddata, 4, checksum(ddata));
+    next.write(folder, crypt(ddata));
+    next.found = savesOn(next);
+    setCard(next); // later conversions build on this one
+    $("dl").hidden = false;
+    $("log").textContent = [...log, `Done: ${slotName(sdata, src, sn)} (${src} slot ${sn}) to ${dst} slot ${dn}. Now press Download.`].join("\n");
+  } catch (err) {
+    $("log").textContent = `Conversion failed: ${err.message}`;
+  }
+};
+
+function save(bytes, name) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([bytes]));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+$("dl").onclick = () => {
+  if ($("keep").checked) save(original, fileName.replace(/(\.ps2)?$/i, "_backup.ps2"));
+  save(card.d, fileName);
+};
+</script>
+</body>
+</html>
