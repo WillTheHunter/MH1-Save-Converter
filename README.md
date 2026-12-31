@@ -1,6 +1,6 @@
 # Monster Hunter 1 Save Converter
 
-A browser tool that copies a **Monster Hunter** (PS2) character between the Japanese (SLPM-65495), US (SLUS-20896) and European (SLES-52707) saves on a PCSX2 memory card, `saves.ps2`. Any of the 3 slots can be used.
+A browser tool that copies a **Monster Hunter** (PS2) character between the Japanese (SLPM-65495), NA (SLUS-20896) and European (SLES-52707) saves on a PCSX2 memory card, `saves.ps2`. Any of the 3 slots can be used.
 
 Everything runs in your browser. Your memory card is not uploaded anywhere.
 https://willthehunter.github.io/MH1-Save-Converter/
@@ -16,7 +16,7 @@ https://willthehunter.github.io/MH1-Save-Converter/
 **Also download a backup** is on by default. It saves the card as you loaded it, as `saves_backup.ps2`. If your browser adds a number such as `(1)` to a file name, rename the modified card back to `saves.ps2`.
 
 ## What is transferred
-The whole character: name, money, boxes, pouch, progress and guild card data. Item IDs are translated by name between JP and US/EU. Items the target game lacks (such as Dengeki Ticket) are removed and reported. Converting to JP needs all equipment within the first 64 box slots. Chat phrases are not copied. US and EU use the same item IDs.
+The whole character: name, money, boxes, pouch, progress and guild card data. Item IDs are translated by name between JP and NA/EU. Items the target game lacks (such as Dengeki Ticket) are removed and reported. Converting to JP needs all equipment within the first 64 box slots. Chat phrases are not copied. NA and EU use the same item IDs.
 
 
 ## Save format
@@ -36,7 +36,7 @@ Three character slots start at `0x10248`.
 | Region | Save size | Slot size | Equipment slots | Item box slots |
 |---|---|---|---|---|
 | JP | 70736 | `0x480` | 64 | 100 |
-| US | 72584 | `0x6E8` | 100 | 200 |
+| NA | 72584 | `0x6E8` | 100 | 200 |
 | EU | 72716 | `0x714` | 100 | 200 |
 
 Each slot: `0x5C` bytes of hunter data (name at `+0x20`, money at `+0x38`), the equipment box (6 bytes per entry), the item box (u16 ID, u16 count), then a `0x114` byte block (progress, play time, item pouch at `+0x28`, guild card). EU slots have `0x2C` further bytes, which are left as they are.
@@ -44,8 +44,8 @@ Each slot: `0x5C` bytes of hunter data (name at `+0x20`, money at `+0x38`), the 
 ## Sources and method
 The save format was **reverse engineered for this tool**; no public documentation of it was found.
 
-- **Cipher and checksum:** from comparing JP, US and MH G saves made in PCSX2; EU from its checksum and saves with characters in slots 1 and 2.
-- **Box and field offsets:** from JP/US save comparison, in-game screenshots, and a US save before and after one quest.
+- **Cipher and checksum:** from comparing JP, NA and MH G saves made in PCSX2; EU from its checksum and saves with characters in slots 1 and 2.
+- **Box and field offsets:** from JP/NA save comparison, in-game screenshots, and a NA save before and after one quest.
 - **Item ID table:** item names read from PCSX2 save states of both games and matched by name. Item stats were located using the game executables (`SLPM_654.95`, `SLUS_208.96`). The JP game used showed English item names.
 - **Equipment IDs:** weapon and armor name tables in the same save states match between regions.
 - **Memory card file system:** Ross Ridge's [PlayStation 2 Memory Card File System](https://csclub.uwaterloo.ca/~rridge/mymc/ps2mcfs.html) and [mymc](https://github.com/ps2dev/mymc) (public domain) are the standard references. The reader and ECC code were written for this tool.

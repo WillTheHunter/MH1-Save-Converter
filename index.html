@@ -23,7 +23,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}
 <body>
 <main>
 <h1>Monster Hunter 1 Save Converter</h1>
-<p>Copy a Monster Hunter (PS2) character between JP, US and EU saves on the PCSX2 memory card <code>saves.ps2</code>. Your file stays in your browser and nothing is uploaded.</p>
+<p>Copy a Monster Hunter (PS2) character between JP, NA and EU saves on the PCSX2 memory card <code>saves.ps2</code>. Your file stays in your browser and nothing is uploaded.</p>
 <p><code>saves.ps2</code> needs a save from both games: the one you're copying from and the one you're copying to. Close PCSX2 first.</p>
 
 <p><label>Choose your <code>saves.ps2</code><br><input type="file" id="file" accept=".ps2"></label></p>
@@ -47,11 +47,11 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}
 // folder, slot size, equipment slots, item slots
 const REGIONS = {
   JP: ["BISLPM-65495MH", 0x480, 64, 100],
-  US: ["BASLUS-20896MH", 0x6E8, 100, 200],
+  NA: ["BASLUS-20896MH", 0x6E8, 100, 200],
   EU: ["BESLES-52707MH", 0x714, 100, 200],
 };
 const BASE = 0x10248, HEAD = 0x5C, TAIL = 0x114, POUCH = 0x28;
-// ITEM_MAP[jpId] = usId (-1 = not in the US game)
+// ITEM_MAP[jpId] = usId (-1 = not in the NA game)
 const ITEM_MAP = [
 0,6,7,8,9,10,22,23,24,12,13,27,25,14,15,16,
 17,26,31,32,33,34,35,36,37,39,45,41,44,48,49,54,
