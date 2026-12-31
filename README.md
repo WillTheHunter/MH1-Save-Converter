@@ -3,6 +3,7 @@
 A browser tool that copies a **Monster Hunter** (PS2) character between the Japanese (SLPM-65495), US (SLUS-20896) and European (SLES-52707) saves on a PCSX2 memory card, `saves.ps2`. Any of the 3 slots can be used.
 
 Everything runs in your browser. Your memory card is not uploaded anywhere.
+https://willthehunter.github.io/MH1-Save-Converter/
 
 ## Use
 1. Make sure `saves.ps2` has a save from both games: the one you are copying from and the one you are copying to.
